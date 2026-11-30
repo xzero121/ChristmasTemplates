@@ -1,0 +1,926 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Letter Designer</title>
+<link rel="stylesheet" href="vendor/css/bootstrap.min.css" />
+<link rel="stylesheet" href="vendor/css/bootstrap-icons.css" />
+<link rel="stylesheet" href="lib/theme.css" />
+<style>
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  .lk-app { flex: 1; display: flex; min-height: 0; }
+  .lk-side { width: 380px; max-width: 42vw; overflow-y: auto; border-right: 1px solid var(--lk-line); padding: 1rem; }
+  .lk-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .lk-toolbar { border-bottom: 1px solid var(--lk-line); padding: .5rem 1rem; background: rgba(19, 29, 26, .6); }
+  .lk-canvas-wrap { flex: 1; overflow: auto; padding: 24px; display: grid; place-items: center; }
+  .lk-canvas-wrap.empty { color: var(--lk-muted); }
+  #stage { position: relative; box-shadow: 0 20px 60px rgba(0, 0, 0, .55); background: #0a100e; border-radius: 4px; }
+  #bgImg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; user-select: none; }
+  .overlay {
+    position: absolute; top: 0; left: 0; z-index: 10; border: 1px dashed rgba(227, 181, 82, .55); border-radius: 4px;
+    padding: 6px; cursor: move; user-select: none; touch-action: none;
+  }
+  .overlay:hover { border-color: var(--lk-gold); background: rgba(227, 181, 82, .05); }
+  .overlay.selected { border: 1px solid var(--lk-gold); box-shadow: 0 0 0 3px rgba(227, 181, 82, .25); }
+  .overlay-inner { display: block; width: 100%; white-space: pre-wrap; overflow-wrap: break-word; }
+  .overlay .handle {
+    position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; border-radius: 4px;
+    background: var(--lk-gold); border: 2px solid #1b1406; cursor: ew-resize; display: none;
+  }
+  .overlay.selected .handle { display: block; }
+  .lk-status { border-top: 1px solid var(--lk-line); padding: .4rem 1rem; color: var(--lk-muted); font-size: .8rem; padding-bottom: calc(.4rem + env(safe-area-inset-bottom, 0px)); }
+  .var-row .key { width: 120px; flex: 0 0 120px; }
+  .mapping-row { display: flex; gap: .75rem; align-items: center; padding: .6rem; border: 1px solid var(--lk-line); border-radius: 10px; margin-bottom: .5rem; background: var(--lk-panel-2); }
+  .mapping-row img { width: 72px; height: 56px; object-fit: contain; background: #0a100e; border-radius: 6px; }
+  .tpl-chip { display: inline-flex; align-items: center; gap: .35rem; background: var(--lk-panel-2); border: 1px solid var(--lk-line); border-radius: 999px; padding: .15rem .35rem .15rem .65rem; margin: 0 .25rem .25rem 0; font-size: .8rem; }
+  @media (max-width: 800px) {
+    body { overflow: auto; }
+    .lk-app { flex-direction: column; }
+    .lk-side { width: auto; max-width: none; border-right: 0; border-bottom: 1px solid var(--lk-line); }
+    .lk-canvas-wrap { min-height: 60vh; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="lk-topbar navbar px-3 gap-2">
+  <span class="lk-brand"><i class="bi bi-envelope-paper-heart"></i> Santa Letter Studio</span>
+  <ul class="nav nav-pills ms-2 me-auto">
+    <li class="nav-item"><a class="nav-link active" href="templater.html"><i class="bi bi-vector-pen me-1"></i>Designer</a></li>
+    <li class="nav-item"><a class="nav-link" href="Bulk%20Image%20Generator.html"><i class="bi bi-boxes me-1"></i>Bulk Generator</a></li>
+  </ul>
+  <span id="fontWarn" class="badge lk-badge-warn d-none" title=""></span>
+</nav>
+
+<div class="lk-app">
+  <aside class="lk-side">
+
+    <!-- Background -->
+    <div class="card lk-card mb-3">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-image"></i>Background</span>
+        <button class="btn btn-sm btn-link text-secondary p-0" id="btnClear" title="Remove background"><i class="bi bi-x-lg"></i> Clear</button>
+      </div>
+      <div class="card-body">
+        <label class="lk-drop mb-2" id="bgDrop">
+          <i class="bi bi-cloud-arrow-up"></i>
+          <div class="small mt-1">Drop the letter image here or <span class="text-decoration-underline">browse</span></div>
+          <input type="file" id="bgFile" accept="image/*" />
+        </label>
+        <div class="row g-2 align-items-end">
+          <div class="col">
+            <label class="form-label" for="bgScale">Zoom <span id="zoomVal" class="text-body">100%</span></label>
+            <input type="range" class="form-range" id="bgScale" min="10" max="200" step="1" value="100" />
+          </div>
+          <div class="col-auto"><button class="btn btn-sm btn-soft" id="btnFit"><i class="bi bi-arrows-fullscreen"></i> Fit</button></div>
+        </div>
+        <div class="form-check form-switch mt-1">
+          <input class="form-check-input" type="checkbox" role="switch" id="snapToggle" />
+          <label class="form-check-label small" for="snapToggle">Snap to other fields</label>
+        </div>
+      </div>
+    </div>
+
+    <!-- Variables -->
+    <div class="card lk-card mb-3">
+      <div class="card-header"><i class="bi bi-braces"></i>Variables</div>
+      <div class="card-body">
+        <div class="form-text mt-0 mb-2">Use as <code>{{NAME}}</code> in any text field. Values here are only for the preview.</div>
+        <div id="vars"></div>
+        <form class="input-group input-group-sm mt-2" id="addVarForm">
+          <input class="form-control font-monospace" id="newVarKey" placeholder="NEW_VARIABLE" autocomplete="off" />
+          <button class="btn btn-soft" type="submit"><i class="bi bi-plus-lg"></i> Add</button>
+        </form>
+        <label class="lk-drop mt-2 py-2" id="csvDrop">
+          <span class="small"><i class="bi bi-filetype-csv fs-6 me-1"></i><span id="csvLabel">Import variables from CSV</span></span>
+          <input type="file" id="csvFile" accept=".csv,text/csv" />
+        </label>
+        <div class="form-text">Header row = variable names. The first data row fills the preview.</div>
+      </div>
+    </div>
+
+    <!-- Field inspector -->
+    <div class="card lk-card mb-3">
+      <div class="card-header"><i class="bi bi-fonts"></i>Text Field</div>
+      <div class="card-body">
+        <button class="btn btn-sm btn-gold w-100 mb-3" id="addField"><i class="bi bi-plus-square"></i> Add text field</button>
+        <div id="fieldInspector"></div>
+      </div>
+    </div>
+
+    <!-- Template save/load -->
+    <div class="card lk-card mb-3">
+      <div class="card-header"><i class="bi bi-file-earmark-code"></i>Template File</div>
+      <div class="card-body">
+        <label class="form-label" for="tplName">Template name</label>
+        <div class="input-group input-group-sm mb-2">
+          <input class="form-control" id="tplName" value="Letter" />
+          <span class="input-group-text">.json</span>
+          <button class="btn btn-gold" id="btnSaveJson"><i class="bi bi-download"></i> Save</button>
+        </div>
+        <label class="lk-drop py-2" id="jsonDrop">
+          <span class="small"><i class="bi bi-folder2-open me-1"></i>Open a template (.json)</span>
+          <input type="file" id="loadJson" accept=".json,application/json" />
+        </label>
+        <div class="form-text">Saves the background, variables and field layout. Nothing else.</div>
+      </div>
+    </div>
+
+    <!-- Export -->
+    <div class="card lk-card mb-3">
+      <div class="card-header"><i class="bi bi-box-arrow-up-right"></i>Export</div>
+      <div class="card-body">
+        <div class="row g-2">
+          <div class="col-5">
+            <label class="form-label" for="fmt">Format</label>
+            <select class="form-select form-select-sm" id="fmt"><option>PNG</option><option>JPEG</option><option>WebP</option><option>SVG</option></select>
+          </div>
+          <div class="col-4">
+            <label class="form-label" for="quality">Quality</label>
+            <input type="number" class="form-control form-control-sm" id="quality" min="0.1" max="1" step="0.05" value="0.92" />
+          </div>
+          <div class="col-3">
+            <label class="form-label" for="exportScale">Scale</label>
+            <input type="number" class="form-control form-control-sm" id="exportScale" min="0.25" max="6" step="0.25" value="1" />
+          </div>
+        </div>
+        <button class="btn btn-primary w-100 mt-3" id="btnExport"><i class="bi bi-image"></i> Export this letter</button>
+      </div>
+    </div>
+
+    <!-- Batch -->
+    <div class="card lk-card mb-3">
+      <div class="card-header"><i class="bi bi-collection"></i>Batch Export (CSV)</div>
+      <div class="card-body">
+        <div id="batchDisabled" class="form-text mt-0">Import a CSV with two or more rows to batch-export. For big runs the <a href="Bulk%20Image%20Generator.html">Bulk Generator</a> gives you previews first.</div>
+        <div id="batchSection" class="d-none">
+          <label class="form-label" for="templateMode">Which template each row uses</label>
+          <select class="form-select form-select-sm mb-2" id="templateMode">
+            <option value="single">Current design for every row</option>
+            <option value="datadriven">A CSV column names the template</option>
+            <option value="random">Random template per row</option>
+            <option value="all">Every row × every template</option>
+            <option value="mapped">Every row × every image/template pair</option>
+          </select>
+          <div id="dataDrivenConfig" class="d-none mb-2">
+            <label class="form-label" for="templateColumnSelect">Template column</label>
+            <select class="form-select form-select-sm" id="templateColumnSelect"></select>
+          </div>
+          <div id="libraryConfig" class="d-none mb-2">
+            <label class="lk-drop py-2" id="libDrop">
+              <span class="small"><i class="bi bi-files me-1"></i>Add templates to the library (.json)</span>
+              <input type="file" id="libFiles" accept=".json,application/json" multiple />
+            </label>
+            <div id="libList" class="mt-2"></div>
+          </div>
+          <div id="mappedConfig" class="d-none mb-2">
+            <button class="btn btn-sm btn-soft w-100" id="btnOpenMappingModal"><i class="bi bi-link-45deg"></i> Set up image/template pairs</button>
+            <div id="mappingStatus" class="form-text"></div>
+          </div>
+          <div class="row g-2 align-items-end">
+            <div class="col">
+              <label class="form-label" for="nameColumn">Name files using column</label>
+              <select class="form-select form-select-sm" id="nameColumn"></select>
+            </div>
+          </div>
+          <button class="btn btn-primary w-100 mt-3" id="btnBatchExport"><i class="bi bi-file-earmark-zip"></i> Export all as ZIP</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <main class="lk-main">
+    <div class="lk-toolbar d-flex flex-wrap gap-2 align-items-center">
+      <div class="btn-group btn-group-sm" role="group" aria-label="Text alignment">
+        <button class="btn btn-soft" id="btnAlignLeft" title="Align text left"><i class="bi bi-text-left"></i></button>
+        <button class="btn btn-soft" id="btnAlignCenter" title="Align text center"><i class="bi bi-text-center"></i></button>
+        <button class="btn btn-soft" id="btnAlignRight" title="Align text right"><i class="bi bi-text-right"></i></button>
+      </div>
+      <div class="btn-group btn-group-sm" role="group" aria-label="Position">
+        <button class="btn btn-soft" id="btnCenterHorizontal" title="Center on page horizontally"><i class="bi bi-distribute-horizontal"></i> Center H</button>
+        <button class="btn btn-soft" id="btnCenterVertical" title="Center on page vertically"><i class="bi bi-distribute-vertical"></i> Center V</button>
+      </div>
+      <div class="ms-auto d-flex gap-2">
+        <button class="btn btn-sm btn-soft" id="btnDuplicate"><i class="bi bi-copy"></i> Duplicate</button>
+        <button class="btn btn-sm btn-outline-danger" id="btnDelete"><i class="bi bi-trash3"></i> Delete</button>
+      </div>
+    </div>
+    <div class="lk-canvas-wrap" id="canvasWrap">
+      <div id="emptyStage" class="text-center">
+        <i class="bi bi-envelope-paper display-4 d-block mb-2" style="color:var(--lk-gold)"></i>
+        <div class="fs-5 text-body">Start with a letter background</div>
+        <div class="small">Upload an image, or open a saved template (.json).</div>
+      </div>
+      <div id="stage" class="d-none"><img id="bgImg" alt="" /></div>
+    </div>
+    <div class="lk-status" id="status">No background loaded.</div>
+  </main>
+</div>
+
+<!-- Image/template pair modal -->
+<div class="modal fade" id="mappingModal" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-link-45deg"></i> Image / template pairs</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-3 mb-3">
+          <div class="col-md-6">
+            <label class="lk-drop" id="pairImgDrop">
+              <i class="bi bi-images"></i><div class="small">1. Background images</div>
+              <div class="count" id="pairImgCount">0</div>
+              <input type="file" id="uploadMappingImages" accept="image/*" multiple />
+            </label>
+          </div>
+          <div class="col-md-6">
+            <label class="lk-drop" id="pairTplDrop">
+              <i class="bi bi-filetype-json"></i><div class="small">2. Template files</div>
+              <div class="count" id="pairTplCount">0</div>
+              <input type="file" id="uploadMappingTemplates" accept=".json,application/json" multiple />
+            </label>
+          </div>
+        </div>
+        <h6 class="small text-secondary text-uppercase">3. Pair each image with a template</h6>
+        <div id="mappingList"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-soft me-auto" id="clearMappings"><i class="bi bi-eraser"></i> Clear all</button>
+        <button class="btn btn-soft" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-primary" id="saveMappings">Save pairs</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="vendor/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="lib/render.js"></script>
+<script src="lib/ui.js"></script>
+<script>
+(function () {
+  'use strict';
+  const K = window.LetterKit, UI = window.LetterUI;
+  K.injectGoogleFonts();
+
+  const $ = id => document.getElementById(id);
+  const stage = $('stage'), bgImg = $('bgImg'), statusEl = $('status');
+  const DEFAULT_FONT = '"Great Vibes", cursive';
+
+  const state = {
+    bg: null,
+    bgNatural: { w: 0, h: 0 },
+    scale: 1,
+    variables: { CHILD: 'Nate', FRIEND: 'Timmy', ACTIVITY: 'Swimming', PROUD: 'Gold Medal' },
+    fields: [],
+    selectedId: null,
+    snap: false,
+    csv: { headers: [], rows: [] },
+    library: [],      // [{name, bg, bgNatural, fields}] for random / all / data-driven
+    pairs: [],        // [{imageName, imageData, templateName, template}]
+    pendingImages: [],
+    pendingTemplates: []
+  };
+
+  // ---------- helpers ----------
+  function el(tag, attrs = {}, ...kids) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === 'class') n.className = v;
+      else if (k === 'style') n.style.cssText = v;
+      else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+      else if (k === 'value') n.value = v;
+      else if (k === 'selected' || k === 'checked' || k === 'disabled') n[k] = !!v;
+      else n.setAttribute(k, v === true ? '' : v);
+    }
+    for (const c of kids.flat()) if (c != null) n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+    return n;
+  }
+  const uid = () => 'f_' + Math.random().toString(36).slice(2, 9);
+  const currentField = () => state.fields.find(f => f.id === state.selectedId) || null;
+  const currentTemplate = () => ({ bg: state.bg, bgNatural: { ...state.bgNatural }, fields: state.fields });
+  const fieldText = f => K.fieldText(f, state.variables);
+
+  function updateStatus() {
+    const bg = state.bg ? `${state.bgNatural.w}×${state.bgNatural.h}px` : 'none';
+    statusEl.textContent = `Background: ${bg}  •  Variables: ${Object.keys(state.variables).length}  •  Fields: ${state.fields.length}` +
+      (state.csv.rows.length ? `  •  CSV rows: ${state.csv.rows.length}` : '');
+  }
+
+  let fontCheckTimer;
+  function checkFonts() {
+    clearTimeout(fontCheckTimer);
+    fontCheckTimer = setTimeout(async () => {
+      const missing = await K.ensureFonts(state.fields);
+      const w = $('fontWarn');
+      w.classList.toggle('d-none', !missing.length);
+      w.innerHTML = '';
+      if (missing.length) {
+        w.append(el('i', { class: 'bi bi-exclamation-triangle me-1' }), `Font not available: ${missing.join(', ')}`);
+        w.title = 'These fonts are not installed on this computer and are not web fonts, so a fallback font will be used in exports. Pick a web font in the field settings to fix it.';
+      }
+      refreshOverlays();
+    }, 250);
+  }
+
+  // ---------- background ----------
+  function setBackground(dataURL, natural) {
+    state.bg = dataURL;
+    if (!dataURL) {
+      state.bgNatural = { w: 0, h: 0 };
+      bgImg.removeAttribute('src');
+      showStage(false);
+      updateStatus();
+      return Promise.resolve();
+    }
+    return new Promise(resolve => {
+      bgImg.onload = () => {
+        state.bgNatural = { w: bgImg.naturalWidth, h: bgImg.naturalHeight };
+        showStage(true);
+        fitToScreen();
+        updateStatus();
+        resolve();
+      };
+      bgImg.onerror = () => { UI.toast('That image could not be opened.', 'danger'); resolve(); };
+      bgImg.src = dataURL;
+    });
+  }
+
+  function showStage(on) {
+    stage.classList.toggle('d-none', !on);
+    $('emptyStage').classList.toggle('d-none', on);
+  }
+
+  function applyScale() {
+    const s = Math.max(0.1, Math.min(2, (parseFloat($('bgScale').value) || 100) / 100));
+    state.scale = s;
+    $('zoomVal').textContent = Math.round(s * 100) + '%';
+    stage.style.width = state.bgNatural.w * s + 'px';
+    stage.style.height = state.bgNatural.h * s + 'px';
+    refreshOverlays();
+  }
+
+  function fitToScreen() {
+    if (!state.bgNatural.w) return;
+    const wrap = $('canvasWrap').getBoundingClientRect();
+    const s = Math.min((wrap.width - 48) / state.bgNatural.w, (wrap.height - 48) / state.bgNatural.h);
+    $('bgScale').value = Math.round(Math.max(0.1, Math.min(2, s)) * 100);
+    applyScale();
+  }
+
+  $('bgFile').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    await setBackground(await K.readFile(file, 'dataURL'));
+    e.target.value = '';
+  });
+  $('bgScale').addEventListener('input', applyScale);
+  $('btnFit').addEventListener('click', fitToScreen);
+  $('btnClear').addEventListener('click', async () => {
+    if (state.bg && !(await UI.confirmBox('Remove the background image? Your fields stay in place.', { ok: 'Remove' }))) return;
+    setBackground(null);
+  });
+  $('snapToggle').addEventListener('change', e => { state.snap = e.target.checked; });
+  window.addEventListener('resize', () => { if (state.bg && !manualZoom) fitToScreen(); });
+  let manualZoom = false;
+  $('bgScale').addEventListener('pointerdown', () => { manualZoom = true; });
+  $('btnFit').addEventListener('click', () => { manualZoom = false; });
+
+  // ---------- variables ----------
+  function refreshVarList() {
+    const box = $('vars');
+    box.innerHTML = '';
+    const keys = Object.keys(state.variables);
+    if (!keys.length) box.append(el('div', { class: 'form-text mt-0' }, 'No variables yet.'));
+    for (const k of keys) {
+      box.append(el('div', { class: 'input-group input-group-sm mb-1 var-row' },
+        el('span', { class: 'input-group-text font-monospace key text-truncate', title: k }, k),
+        el('input', { class: 'form-control', value: state.variables[k], 'aria-label': `Preview value for ${k}`,
+          oninput: e => { state.variables[k] = e.target.value; refreshOverlays(); } }),
+        el('button', { class: 'btn btn-soft', title: `Insert {{${k}}} into the selected field`, type: 'button',
+          onclick: () => insertVariable(k) }, el('i', { class: 'bi bi-box-arrow-in-down-left' })),
+        el('button', { class: 'btn btn-soft text-danger', title: `Delete ${k}`, type: 'button',
+          onclick: () => deleteVariable(k) }, el('i', { class: 'bi bi-x-lg' }))
+      ));
+    }
+  }
+
+  function usesVar(f, k) {
+    return f.varKey === k || (typeof f.template === 'string' && new RegExp(`\\{\\{\\s*${k}\\s*\\}\\}`).test(f.template));
+  }
+
+  async function deleteVariable(k) {
+    const used = state.fields.filter(f => usesVar(f, k));
+    if (used.length) {
+      const bound = used.filter(f => f.varKey === k && f.template === undefined).length;
+      const msg = `${used.length} field(s) use {{${k}}}. ` +
+        (bound ? `${bound} field(s) show only this variable and will be deleted. ` : '') +
+        `In the other fields, {{${k}}} will be removed from the text.`;
+      if (!(await UI.confirmBox(msg, { title: `Delete variable ${k}?`, ok: 'Delete', okClass: 'btn-danger' }))) return;
+      const re = new RegExp(`\\{\\{\\s*${k}\\s*\\}\\}`, 'g');
+      state.fields = state.fields.filter(f => !(f.varKey === k && f.template === undefined));
+      for (const f of state.fields) {
+        if (typeof f.template === 'string') f.template = f.template.replace(re, '');
+        if (f.varKey === k) delete f.varKey;
+      }
+      if (!currentField()) state.selectedId = null;
+    }
+    delete state.variables[k];
+    refreshVarList(); renderOverlays();
+  }
+
+  function insertVariable(k) {
+    const f = currentField();
+    if (!f) { UI.toast('Select a text field first.', 'warning'); return; }
+    const ta = $('fieldText');
+    const token = `{{${k}}}`;
+    if (ta) {
+      const s = ta.selectionStart ?? ta.value.length, e = ta.selectionEnd ?? s;
+      ta.value = ta.value.slice(0, s) + token + ta.value.slice(e);
+      ta.dispatchEvent(new Event('input'));
+      ta.focus(); ta.selectionStart = ta.selectionEnd = s + token.length;
+    }
+  }
+
+  $('addVarForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const key = $('newVarKey').value.trim().replace(/\W+/g, '_');
+    if (!key) return;
+    if (key in state.variables) { UI.toast(`${key} already exists.`, 'warning'); return; }
+    state.variables[key] = '';
+    $('newVarKey').value = '';
+    refreshVarList(); updateStatus();
+  });
+
+  $('csvFile').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    e.target.value = '';
+    try {
+      const csv = K.csvToObjects(await K.readFile(file));
+      if (!csv.headers.length || !csv.rows.length) { UI.toast('The CSV needs a header row and at least one data row.', 'danger'); return; }
+      state.csv = csv;
+      for (const h of csv.headers) state.variables[h] = csv.rows[0][h] ?? '';
+      $('csvLabel').textContent = `${file.name} · ${csv.rows.length} row(s)`;
+      $('csvDrop').classList.add('has-files');
+      refreshVarList(); refreshOverlays(); refreshBatchUI(); updateStatus();
+      UI.toast(`Loaded ${csv.rows.length} row(s) from ${file.name}.`, 'success');
+    } catch (err) {
+      UI.toast('Could not read the CSV: ' + err.message, 'danger');
+    }
+  });
+
+  // ---------- fields / overlays ----------
+  function styleOverlay(o, f) {
+    const s = state.scale;
+    const inner = o.firstChild;
+    inner.textContent = fieldText(f);
+    Object.assign(inner.style, {
+      fontFamily: f.fontFamily, fontWeight: f.bold ? '700' : '400', fontStyle: f.italic ? 'italic' : 'normal',
+      fontSize: f.fontSize * s + 'px', color: f.color, textAlign: f.align, lineHeight: f.lineHeight || 1.2,
+      letterSpacing: (f.letterSpacing || 0) * s + 'px',
+      webkitTextStroke: f.strokeWidth > 0 ? `${f.strokeWidth * s}px ${f.strokeColor}` : '',
+      paintOrder: 'stroke fill'
+    });
+    o.style.padding = K.PAD * s + 'px';
+    o.style.transform = `translate(${f.x * s}px, ${f.y * s}px)`;
+    o.style.width = f.w * s + 'px';
+    o.classList.toggle('selected', f.id === state.selectedId);
+  }
+
+  function renderOverlays() {
+    stage.querySelectorAll('.overlay').forEach(n => n.remove());
+    for (const f of state.fields) stage.appendChild(createOverlay(f));
+    refreshOverlays(); refreshInspector(); updateSelectionUI(); updateStatus();
+  }
+
+  function refreshOverlays() {
+    for (const o of stage.querySelectorAll('.overlay')) {
+      const f = state.fields.find(x => x.id === o.dataset.id);
+      if (f) styleOverlay(o, f);
+    }
+  }
+
+  function select(id) {
+    if (state.selectedId === id) return;
+    state.selectedId = id;
+    refreshOverlays(); refreshInspector(); updateSelectionUI();
+  }
+
+  function createOverlay(f) {
+    const o = el('div', { class: 'overlay', 'data-id': f.id }, el('div', { class: 'overlay-inner' }), el('div', { class: 'handle', title: 'Drag to resize' }));
+    const handle = o.lastChild;
+    let mode = null, sx = 0, bx = 0, by = 0, bw = 0, sy = 0;
+
+    o.addEventListener('pointerdown', e => {
+      select(f.id);
+      mode = e.target === handle ? 'resize' : 'move';
+      sx = e.clientX; sy = e.clientY; bx = f.x; by = f.y; bw = f.w;
+      o.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    o.addEventListener('pointermove', e => {
+      if (!mode) return;
+      const dx = (e.clientX - sx) / state.scale, dy = (e.clientY - sy) / state.scale;
+      if (mode === 'resize') {
+        f.w = Math.max(20, Math.round(bw + dx));
+      } else {
+        let nx = bx + dx, ny = by + dy;
+        if (state.snap) [nx, ny] = snapToElements(nx, ny, f);
+        f.x = Math.round(Math.max(0, Math.min(state.bgNatural.w - 10, nx)));
+        f.y = Math.round(Math.max(0, Math.min(state.bgNatural.h - 10, ny)));
+      }
+      styleOverlay(o, f);
+      syncGeometryInputs(f);
+    });
+    const end = () => { mode = null; };
+    o.addEventListener('pointerup', end);
+    o.addEventListener('pointercancel', end);
+    return o;
+  }
+
+  function overlayHeight(f) {
+    const o = stage.querySelector(`.overlay[data-id="${f.id}"]`);
+    const h = o ? o.offsetHeight / (state.scale || 1) : 0;
+    return h > 0 ? h : f.fontSize * (f.lineHeight || 1.2) + K.PAD * 2;
+  }
+
+  function snapToElements(nx, ny, f) {
+    const t = 6 / (state.scale || 1), w = f.w, h = overlayHeight(f);
+    const tx = [state.bgNatural.w / 2], ty = [state.bgNatural.h / 2];
+    for (const g of state.fields) {
+      if (g.id === f.id) continue;
+      const gh = overlayHeight(g);
+      tx.push(g.x, g.x + g.w / 2, g.x + g.w);
+      ty.push(g.y, g.y + gh / 2, g.y + gh);
+    }
+    const best = (targets, mine) => {
+      let d = null, ad = t + 1;
+      for (const a of targets) for (const m of mine) { const v = a - m; if (Math.abs(v) < ad && Math.abs(v) <= t) { ad = Math.abs(v); d = v; } }
+      return d || 0;
+    };
+    return [nx + best(tx, [nx, nx + w / 2, nx + w]), ny + best(ty, [ny, ny + h / 2, ny + h])];
+  }
+
+  function addField() {
+    if (!state.bg) { UI.toast('Load a background first.', 'warning'); return; }
+    const firstVar = Object.keys(state.variables)[0];
+    const f = {
+      id: uid(), type: 'text', template: firstVar ? `{{${firstVar}}}` : 'New text',
+      x: Math.round(state.bgNatural.w * 0.1), y: Math.round(state.bgNatural.h * 0.1), w: Math.round(state.bgNatural.w * 0.5),
+      align: 'left', fontFamily: DEFAULT_FONT, fontSize: Math.max(24, Math.round(state.bgNatural.w / 30)),
+      bold: false, italic: false, color: '#1f2a24', strokeColor: '#000000', strokeWidth: 0, letterSpacing: 0, lineHeight: 1.2
+    };
+    state.fields.push(f);
+    state.selectedId = f.id;
+    renderOverlays(); checkFonts();
+    setTimeout(() => $('fieldText')?.focus(), 0);
+  }
+  $('addField').addEventListener('click', addField);
+
+  function duplicateField() {
+    const f = currentField(); if (!f) return;
+    const c = JSON.parse(JSON.stringify(f));
+    c.id = uid(); c.x += 20; c.y += 20;
+    state.fields.push(c); state.selectedId = c.id; renderOverlays();
+  }
+  function deleteField() {
+    if (!state.selectedId) return;
+    state.fields = state.fields.filter(x => x.id !== state.selectedId);
+    state.selectedId = null; renderOverlays(); checkFonts();
+  }
+  $('btnDuplicate').addEventListener('click', duplicateField);
+  $('btnDelete').addEventListener('click', deleteField);
+
+  function centerField(f, axis) {
+    if (!state.bgNatural.w) return;
+    if (axis === 'x') f.x = Math.round(Math.max(0, (state.bgNatural.w - f.w) / 2));
+    if (axis === 'y') f.y = Math.round(Math.max(0, (state.bgNatural.h - overlayHeight(f)) / 2));
+    refreshOverlays(); syncGeometryInputs(f);
+  }
+  function setAlign(a) { const f = currentField(); if (!f) return; f.align = a; refreshOverlays(); refreshInspector(); }
+  $('btnAlignLeft').onclick = () => setAlign('left');
+  $('btnAlignCenter').onclick = () => setAlign('center');
+  $('btnAlignRight').onclick = () => setAlign('right');
+  $('btnCenterHorizontal').onclick = () => { const f = currentField(); if (f) centerField(f, 'x'); };
+  $('btnCenterVertical').onclick = () => { const f = currentField(); if (f) centerField(f, 'y'); };
+
+  function updateSelectionUI() {
+    const has = !!currentField();
+    ['btnAlignLeft', 'btnAlignCenter', 'btnAlignRight', 'btnCenterHorizontal', 'btnCenterVertical', 'btnDuplicate', 'btnDelete']
+      .forEach(id => { $(id).disabled = !has; });
+    const f = currentField();
+    for (const [id, a] of [['btnAlignLeft', 'left'], ['btnAlignCenter', 'center'], ['btnAlignRight', 'right']])
+      $(id).classList.toggle('active', !!f && f.align === a);
+  }
+
+  // Keyboard: delete, nudge, duplicate, deselect
+  document.addEventListener('keydown', e => {
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable) return;
+    if (document.querySelector('.modal.show')) return;
+    const f = currentField();
+    if (!f) return;
+    const step = e.shiftKey ? 10 : 1;
+    const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+    if (moves[e.key]) {
+      e.preventDefault();
+      f.x = Math.max(0, f.x + moves[e.key][0]); f.y = Math.max(0, f.y + moves[e.key][1]);
+      refreshOverlays(); syncGeometryInputs(f);
+    } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteField(); }
+    else if (e.key === 'Escape') { select(null); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateField(); }
+  });
+  $('canvasWrap').addEventListener('pointerdown', e => { if (e.target === $('canvasWrap') || e.target === bgImg) select(null); });
+
+  // ---------- inspector ----------
+  function syncGeometryInputs(f) {
+    for (const k of ['x', 'y', 'w']) { const i = $('geo_' + k); if (i && document.activeElement !== i) i.value = Math.round(f[k]); }
+  }
+
+  function ctl(label, input, col = 'col') {
+    return el('div', { class: col }, el('label', { class: 'form-label' }, label), input);
+  }
+  function num(f, key, attrs, parse, after) {
+    return el('input', Object.assign({ type: 'number', class: 'form-control form-control-sm', value: f[key] ?? 0,
+      oninput: e => { const v = parse(e.target.value); if (v !== null) { f[key] = v; refreshOverlays(); after && after(); } } }, attrs));
+  }
+
+  function refreshInspector() {
+    const box = $('fieldInspector');
+    box.innerHTML = '';
+    const f = currentField();
+    if (!f) {
+      box.append(el('div', { class: 'form-text mt-0 text-center' },
+        state.fields.length ? 'Click a field on the letter to edit it.' : 'No fields yet.'));
+      return;
+    }
+    // Normalise legacy single-variable fields into template text so there is one editing model.
+    if (f.template === undefined) { f.template = f.varKey ? `{{${f.varKey}}}` : ''; delete f.varKey; }
+
+    const ta = el('textarea', { id: 'fieldText', class: 'form-control form-control-sm', rows: 5, value: f.template,
+      placeholder: 'Dear {{CHILD}}, …', oninput: e => { f.template = e.target.value; refreshOverlays(); } });
+    box.append(el('div', { class: 'mb-2' }, el('label', { class: 'form-label', for: 'fieldText' }, 'Text'), ta,
+      el('div', { class: 'form-text' }, 'Use the ', el('i', { class: 'bi bi-box-arrow-in-down-left' }), ' button next to a variable to insert it.')));
+
+    const known = K.presetFonts.some(p => p.value === f.fontFamily);
+    const fam = el('select', { class: 'form-select form-select-sm', onchange: e => { f.fontFamily = e.target.value; refreshOverlays(); checkFonts(); } },
+      !known && f.fontFamily ? el('option', { value: f.fontFamily, selected: true }, `${K.primaryFamily(f.fontFamily)} (custom)`) : null,
+      K.presetFonts.map(p => {
+        const o = el('option', { value: p.value, selected: p.value === f.fontFamily }, p.label);
+        o.style.fontFamily = p.value;
+        return o;
+      }));
+    box.append(el('div', { class: 'mb-2' }, el('label', { class: 'form-label' }, 'Font'), fam));
+
+    const fmtBtns = el('div', { class: 'btn-group btn-group-sm w-100' },
+      el('button', { class: 'btn btn-soft' + (f.bold ? ' active' : ''), type: 'button', title: 'Bold', onclick: e => { f.bold = !f.bold; e.currentTarget.classList.toggle('active', f.bold); refreshOverlays(); checkFonts(); } }, el('i', { class: 'bi bi-type-bold' })),
+      el('button', { class: 'btn btn-soft' + (f.italic ? ' active' : ''), type: 'button', title: 'Italic', onclick: e => { f.italic = !f.italic; e.currentTarget.classList.toggle('active', f.italic); refreshOverlays(); checkFonts(); } }, el('i', { class: 'bi bi-type-italic' })));
+    box.append(el('div', { class: 'row g-2 mb-2' },
+      ctl('Size (px)', num(f, 'fontSize', { min: 6, max: 400, step: 1 }, v => (parseFloat(v) > 0 ? parseFloat(v) : null))),
+      ctl('Style', fmtBtns)));
+
+    box.append(el('div', { class: 'row g-2 mb-2' },
+      ctl('Colour', el('input', { type: 'color', class: 'form-control form-control-sm form-control-color', value: f.color || '#000000', oninput: e => { f.color = e.target.value; refreshOverlays(); } })),
+      ctl('Outline', el('input', { type: 'color', class: 'form-control form-control-sm form-control-color', value: f.strokeColor || '#000000', oninput: e => { f.strokeColor = e.target.value; refreshOverlays(); } })),
+      ctl('Outline px', num(f, 'strokeWidth', { min: 0, max: 20, step: 0.5 }, v => Math.max(0, parseFloat(v) || 0)))));
+
+    box.append(el('div', { class: 'row g-2 mb-2' },
+      ctl('Letter spacing', num(f, 'letterSpacing', { step: 0.5 }, v => parseFloat(v) || 0)),
+      ctl('Line height', num(f, 'lineHeight', { step: 0.05, min: 0.5, max: 4 }, v => (parseFloat(v) > 0 ? parseFloat(v) : null)))));
+
+    box.append(el('div', { class: 'row g-2' },
+      ctl('X', num(f, 'x', { id: 'geo_x', step: 1 }, v => parseFloat(v) || 0)),
+      ctl('Y', num(f, 'y', { id: 'geo_y', step: 1 }, v => parseFloat(v) || 0)),
+      ctl('Width', num(f, 'w', { id: 'geo_w', step: 1, min: 20 }, v => Math.max(20, parseFloat(v) || 20)))));
+    box.append(el('div', { class: 'form-text' }, 'Tip: arrow keys nudge (Shift = 10px), Ctrl+D duplicates, Delete removes.'));
+  }
+
+  // ---------- save / load ----------
+  function slimTemplate() {
+    return {
+      bg: state.bg, bgNatural: state.bgNatural,
+      variables: state.variables,
+      fields: state.fields.map(({ id, type, template, varKey, x, y, w, align, fontFamily, fontSize, bold, italic, color, strokeColor, strokeWidth, letterSpacing, lineHeight }) =>
+        ({ id, type, template, varKey, x, y, w, align, fontFamily, fontSize, bold, italic, color, strokeColor, strokeWidth, letterSpacing, lineHeight }))
+    };
+  }
+
+  $('btnSaveJson').addEventListener('click', () => {
+    if (!state.bg && !state.fields.length) { UI.toast('Nothing to save yet.', 'warning'); return; }
+    const name = K.sanitizeFilename($('tplName').value || 'Letter');
+    K.downloadBlob(new Blob([JSON.stringify(slimTemplate(), null, 2)], { type: 'application/json' }), name + '.json');
+    UI.toast(`Saved ${name}.json`, 'success');
+  });
+
+  async function openTemplate(file) {
+    try {
+      const cfg = K.normalizeTemplate(JSON.parse(await K.readFile(file)));
+      // Keep CSV preview values if a CSV is loaded; otherwise use the template's own sample values.
+      state.variables = state.csv.rows.length ? { ...cfg.variables, ...state.variables } : { ...state.variables, ...cfg.variables };
+      state.fields = cfg.fields.map(f => ({ ...f, id: f.id || uid() }));
+      state.selectedId = null;
+      $('tplName').value = file.name.replace(/\.json$/i, '');
+      await setBackground(cfg.bg);
+      refreshVarList(); renderOverlays(); checkFonts();
+      UI.toast(`Opened ${file.name}`, 'success');
+    } catch (err) {
+      UI.toast(`${file.name} is not a valid template file.`, 'danger');
+    }
+  }
+  $('loadJson').addEventListener('change', e => { const f = e.target.files[0]; if (f) openTemplate(f); e.target.value = ''; });
+
+  // ---------- export ----------
+  function exportOpts() {
+    return {
+      type: $('fmt').value,
+      quality: Math.min(1, Math.max(0.1, parseFloat($('quality').value) || 0.92)),
+      scale: Math.min(6, Math.max(0.25, parseFloat($('exportScale').value) || 1))
+    };
+  }
+  const ext = t => t.toLowerCase();
+
+  $('btnExport').addEventListener('click', e => {
+    if (!state.bg) { UI.toast('Load a background first.', 'warning'); return; }
+    UI.busy(e.currentTarget, 'Rendering…', async () => {
+      try {
+        const o = exportOpts();
+        const url = await K.render(currentTemplate(), state.variables, o);
+        const nm = state.variables.CHILD ? `${K.sanitizeFilename($('tplName').value)}-${K.sanitizeFilename(state.variables.CHILD)}` : K.sanitizeFilename($('tplName').value);
+        K.downloadDataURL(url, `${nm}.${ext(o.type)}`);
+      } catch (err) { UI.toast('Export failed: ' + err.message, 'danger'); }
+    });
+  });
+
+  // ---------- batch ----------
+  function refreshBatchUI() {
+    const ok = state.csv.rows.length > 1;
+    $('batchSection').classList.toggle('d-none', !ok);
+    $('batchDisabled').classList.toggle('d-none', ok);
+    const mode = $('templateMode').value;
+    $('dataDrivenConfig').classList.toggle('d-none', mode !== 'datadriven');
+    $('libraryConfig').classList.toggle('d-none', !['datadriven', 'random', 'all'].includes(mode));
+    $('mappedConfig').classList.toggle('d-none', mode !== 'mapped');
+
+    for (const [sel, pref] of [[$('templateColumnSelect'), /letter|template/i], [$('nameColumn'), /child|name/i]]) {
+      const prev = sel.value;
+      sel.innerHTML = '';
+      if (sel.id === 'nameColumn') sel.append(el('option', { value: '' }, '(row number)'));
+      for (const h of state.csv.headers) sel.append(el('option', { value: h }, h));
+      sel.value = state.csv.headers.includes(prev) ? prev : (state.csv.headers.find(h => pref.test(h)) || sel.options[0]?.value || '');
+    }
+
+    const lib = $('libList');
+    lib.innerHTML = '';
+    if (!state.library.length) lib.append(el('div', { class: 'form-text mt-0' }, 'No templates in the library yet.'));
+    state.library.forEach((t, i) => lib.append(el('span', { class: 'tpl-chip' }, t.name,
+      el('button', { class: 'btn btn-sm p-0 px-1 text-secondary', type: 'button', title: 'Remove', onclick: () => { state.library.splice(i, 1); refreshBatchUI(); } }, el('i', { class: 'bi bi-x' })))));
+    $('libDrop').classList.toggle('has-files', state.library.length > 0);
+    $('mappingStatus').textContent = state.pairs.length ? `${state.pairs.length} pair(s) ready.` : 'No pairs set up yet.';
+  }
+  $('templateMode').addEventListener('change', refreshBatchUI);
+
+  $('libFiles').addEventListener('change', async e => {
+    for (const file of e.target.files) {
+      try {
+        const t = K.normalizeTemplate(JSON.parse(await K.readFile(file)));
+        const name = file.name.replace(/\.json$/i, '');
+        if (!t.bg) { UI.toast(`${file.name} has no background image; skipped.`, 'warning'); continue; }
+        state.library = state.library.filter(x => x.name !== name);
+        state.library.push({ name, ...t });
+      } catch (_) { UI.toast(`${file.name} is not a valid template.`, 'danger'); }
+    }
+    e.target.value = '';
+    refreshBatchUI();
+  });
+
+  function rowFilename(row, i, suffix, type) {
+    const col = $('nameColumn').value;
+    const base = col && row[col] ? K.sanitizeFilename(row[col]) : `row${String(i + 1).padStart(3, '0')}`;
+    return `${base}${suffix ? '-' + K.sanitizeFilename(suffix) : ''}.${ext(type)}`;
+  }
+
+  $('btnBatchExport').addEventListener('click', async e => {
+    const rows = state.csv.rows, mode = $('templateMode').value, o = exportOpts();
+    const jobs = []; // {tpl, vars, name}
+    const skipped = [];
+    const base = { ...state.variables };
+
+    if (mode === 'single') {
+      if (!state.bg) { UI.toast('Load a background first.', 'warning'); return; }
+      rows.forEach((r, i) => jobs.push({ tpl: currentTemplate(), vars: { ...base, ...r }, name: rowFilename(r, i, '', o.type) }));
+    } else if (mode === 'mapped') {
+      if (!state.pairs.length) { UI.toast('Set up image/template pairs first.', 'warning'); return; }
+      rows.forEach((r, i) => state.pairs.forEach(p => jobs.push({
+        tpl: { bg: p.imageData, bgNatural: null, fields: p.template.fields }, vars: { ...base, ...r },
+        name: rowFilename(r, i, p.imageName.replace(/\.[^.]+$/, ''), o.type)
+      })));
+    } else {
+      if (!state.library.length) { UI.toast('Add templates to the library first.', 'warning'); return; }
+      rows.forEach((r, i) => {
+        const vars = { ...base, ...r };
+        if (mode === 'all') {
+          state.library.forEach(t => jobs.push({ tpl: t, vars, name: rowFilename(r, i, t.name, o.type) }));
+        } else if (mode === 'random') {
+          const t = state.library[Math.floor(Math.random() * state.library.length)];
+          jobs.push({ tpl: t, vars, name: rowFilename(r, i, t.name, o.type) });
+        } else {
+          const col = $('templateColumnSelect').value;
+          const idx = K.matchTemplate(state.library, r[col]);
+          if (idx < 0) { skipped.push(`row ${i + 1} ("${r[col] || 'blank'}")`); return; }
+          const t = state.library[idx];
+          jobs.push({ tpl: t, vars, name: rowFilename(r, i, t.name, o.type) });
+        }
+      });
+    }
+
+    if (!jobs.length) { UI.toast('Nothing to export. ' + (skipped.length ? `No template matched: ${skipped.join(', ')}` : ''), 'warning', 8000); return; }
+    let msg = `Create ${jobs.length} image(s) and download them as one ZIP file?`;
+    if (skipped.length) msg += ` ${skipped.length} row(s) will be skipped because no template matched: ${skipped.join(', ')}.`;
+    if (!(await UI.confirmBox(msg, { title: 'Batch export', ok: 'Export' }))) return;
+
+    await UI.busy(e.currentTarget, 'Starting…', async set => {
+      const files = [], failed = [];
+      for (let i = 0; i < jobs.length; i++) {
+        set(`Rendering ${i + 1} / ${jobs.length}…`);
+        try { files.push({ name: jobs[i].name, data: await K.render(jobs[i].tpl, jobs[i].vars, o) }); }
+        catch (err) { failed.push(jobs[i].name); }
+      }
+      if (files.length) {
+        set('Zipping…');
+        await K.downloadZip(files, `${K.sanitizeFilename($('tplName').value)}-batch.zip`);
+      }
+      UI.toast(`Exported ${files.length} image(s).` + (failed.length ? ` ${failed.length} failed: ${failed.join(', ')}` : ''), failed.length ? 'warning' : 'success', 8000);
+    });
+  });
+
+  // ---------- pairs modal ----------
+  const mappingModal = new bootstrap.Modal($('mappingModal'));
+  $('btnOpenMappingModal').addEventListener('click', () => { refreshMappingList(); mappingModal.show(); });
+
+  function refreshMappingList() {
+    $('pairImgCount').textContent = state.pendingImages.length;
+    $('pairTplCount').textContent = state.pendingTemplates.length;
+    $('pairImgDrop').classList.toggle('has-files', state.pendingImages.length > 0);
+    $('pairTplDrop').classList.toggle('has-files', state.pendingTemplates.length > 0);
+    const list = $('mappingList');
+    list.innerHTML = '';
+    if (!state.pendingImages.length) { list.append(el('div', { class: 'form-text' }, 'Upload images above to start pairing.')); return; }
+    state.pendingImages.forEach(img => {
+      if (!img.templateName) {
+        const m = state.pendingTemplates[K.matchTemplate(state.pendingTemplates, img.name.replace(/\.[^.]+$/, ''))];
+        if (m) img.templateName = m.name;
+      }
+      const sel = el('select', { class: 'form-select form-select-sm', style: 'max-width:220px', onchange: e => { img.templateName = e.target.value || null; } },
+        el('option', { value: '' }, '— choose template —'),
+        state.pendingTemplates.map(t => el('option', { value: t.name, selected: t.name === img.templateName }, t.name)));
+      list.append(el('div', { class: 'mapping-row' }, el('img', { src: img.dataUrl, alt: '' }),
+        el('div', { class: 'flex-grow-1 text-truncate small' }, img.name), sel));
+    });
+  }
+
+  $('uploadMappingImages').addEventListener('change', async e => {
+    for (const file of e.target.files) {
+      try { state.pendingImages.push({ name: file.name, dataUrl: await K.readFile(file, 'dataURL'), templateName: null }); }
+      catch (_) { UI.toast(`Could not read ${file.name}`, 'danger'); }
+    }
+    e.target.value = ''; refreshMappingList();
+  });
+  $('uploadMappingTemplates').addEventListener('change', async e => {
+    for (const file of e.target.files) {
+      try { state.pendingTemplates.push({ name: file.name.replace(/\.json$/i, ''), data: K.normalizeTemplate(JSON.parse(await K.readFile(file))) }); }
+      catch (_) { UI.toast(`${file.name} is not a valid template.`, 'danger'); }
+    }
+    e.target.value = ''; refreshMappingList();
+  });
+  $('clearMappings').addEventListener('click', () => { state.pendingImages = []; state.pendingTemplates = []; state.pairs = []; refreshMappingList(); refreshBatchUI(); });
+  $('saveMappings').addEventListener('click', () => {
+    const unmapped = state.pendingImages.filter(i => !state.pendingTemplates.some(t => t.name === i.templateName));
+    if (!state.pendingImages.length) { UI.toast('Upload at least one image.', 'warning'); return; }
+    if (unmapped.length) { UI.toast(`Choose a template for: ${unmapped.map(i => i.name).join(', ')}`, 'warning', 7000); return; }
+    state.pairs = state.pendingImages.map(i => ({ imageName: i.name, imageData: i.dataUrl, templateName: i.templateName, template: state.pendingTemplates.find(t => t.name === i.templateName).data }));
+    mappingModal.hide(); refreshBatchUI();
+    UI.toast(`Saved ${state.pairs.length} pair(s).`, 'success');
+  });
+
+  // ---------- init ----------
+  document.querySelectorAll('.lk-drop').forEach(UI.wireDrop);
+  // Drop an image or a template .json straight onto the canvas area.
+  $('canvasWrap').addEventListener('dragover', e => e.preventDefault());
+  $('canvasWrap').addEventListener('drop', async e => {
+    e.preventDefault();
+    const file = e.dataTransfer.files[0];
+    if (!file) return;
+    if (/\.json$/i.test(file.name)) openTemplate(file);
+    else if (file.type.startsWith('image/')) setBackground(await K.readFile(file, 'dataURL'));
+  });
+  document.fonts.addEventListener?.('loadingdone', refreshOverlays);
+  refreshVarList(); refreshInspector(); updateSelectionUI(); refreshBatchUI(); updateStatus();
+})();
+</script>
+</body>
+</html>

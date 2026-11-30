@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Bulk Letter Generator</title>
+<link rel="stylesheet" href="vendor/css/bootstrap.min.css" />
+<link rel="stylesheet" href="vendor/css/bootstrap-icons.css" />
+<link rel="stylesheet" href="lib/theme.css" />
+<style>
+  main { max-width: 1400px; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+  .preview-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 1rem; }
+  .preview-item { background: var(--lk-panel-2); border: 1px solid var(--lk-line); border-radius: 12px; overflow: hidden; cursor: pointer; transition: transform .15s, border-color .15s; position: relative; }
+  .preview-item:hover { transform: translateY(-2px); border-color: var(--lk-gold); }
+  .preview-item img { width: 100%; aspect-ratio: var(--ar, 3 / 4); object-fit: contain; background: #0a100e; display: block; }
+  .preview-item .info { padding: .55rem .7rem; }
+  .preview-item .who { font-weight: 600; }
+  .preview-item .meta { font-size: .75rem; color: var(--lk-muted); }
+  .preview-item .change-btn { position: absolute; top: .5rem; right: .5rem; opacity: 0; transition: opacity .15s; }
+  .preview-item:hover .change-btn, .preview-item:focus-within .change-btn { opacity: 1; }
+  .mode-card { cursor: pointer; height: 100%; text-align: left; border: 2px solid var(--lk-line); background: var(--lk-panel-2); border-radius: 12px; padding: .9rem 1rem; color: var(--lk-text); width: 100%; }
+  .mode-card:hover { border-color: #3a554a; }
+  .mode-card.active { border-color: var(--lk-gold); background: rgba(227, 181, 82, .06); }
+  .mode-card i { color: var(--lk-gold); }
+  .tpl-row { display: flex; gap: .75rem; align-items: center; padding: .5rem; border: 1px solid var(--lk-line); border-radius: 10px; margin-bottom: .5rem; background: var(--lk-panel-2); }
+  .tpl-row img { width: 54px; height: 70px; object-fit: contain; background: #0a100e; border-radius: 6px; }
+  #enlargedImg { max-height: 75vh; max-width: 100%; border-radius: 6px; }
+  .picker-opt { cursor: pointer; }
+  .picker-opt.active { border-color: var(--lk-gold) !important; }
+</style>
+</head>
+<body>
+
+<nav class="lk-topbar navbar px-3 gap-2 sticky-top">
+  <span class="lk-brand"><i class="bi bi-envelope-paper-heart"></i> Santa Letter Studio</span>
+  <ul class="nav nav-pills ms-2 me-auto">
+    <li class="nav-item"><a class="nav-link" href="templater.html"><i class="bi bi-vector-pen me-1"></i>Designer</a></li>
+    <li class="nav-item"><a class="nav-link active" href="Bulk%20Image%20Generator.html"><i class="bi bi-boxes me-1"></i>Bulk Generator</a></li>
+  </ul>
+  <span id="fontWarn" class="badge lk-badge-warn d-none"></span>
+</nav>
+
+<main>
+  <!-- Step 1 -->
+  <section class="card lk-card mb-4">
+    <div class="card-body">
+      <h2 class="h6 mb-1"><span class="lk-step">1</span>Load your files</h2>
+      <p class="text-secondary small mb-3">Templates come from the Designer and already contain their letter background.</p>
+      <div class="row g-3">
+        <div class="col-md-4">
+          <label class="lk-drop h-100" id="templatesUpload">
+            <i class="bi bi-filetype-json"></i>
+            <div class="fw-semibold mt-1">Templates <span class="text-danger">*</span></div>
+            <div class="count" id="templatesCount">0</div>
+            <div class="small text-secondary">Letter-A.json, Letter-B.json…</div>
+            <input type="file" id="templatesInput" accept=".json,application/json" multiple />
+          </label>
+        </div>
+        <div class="col-md-4">
+          <label class="lk-drop h-100" id="csvUpload">
+            <i class="bi bi-filetype-csv"></i>
+            <div class="fw-semibold mt-1">CSV data <span class="text-danger">*</span></div>
+            <div class="count" id="csvCount">0</div>
+            <div class="small text-secondary" id="csvName">one row per letter</div>
+            <input type="file" id="csvInput" accept=".csv,text/csv" />
+          </label>
+        </div>
+        <div class="col-md-4">
+          <label class="lk-drop h-100" id="imagesUpload">
+            <i class="bi bi-images"></i>
+            <div class="fw-semibold mt-1">Replacement backgrounds <span class="badge text-bg-secondary">optional</span></div>
+            <div class="count" id="imagesCount">0</div>
+            <div class="small text-secondary">Only if you want to swap a template's image</div>
+            <input type="file" id="imagesInput" accept="image/*" multiple />
+          </label>
+        </div>
+      </div>
+      <div id="templateList" class="mt-3"></div>
+    </div>
+  </section>
+
+  <!-- Step 2 -->
+  <section class="card lk-card mb-4">
+    <div class="card-body">
+      <h2 class="h6 mb-3"><span class="lk-step">2</span>Choose which letter each row gets</h2>
+      <div class="row g-3 mb-3">
+        <div class="col-md-4"><button class="mode-card active" data-mode="data-driven">
+          <div class="fw-semibold"><i class="bi bi-table me-1"></i> From a CSV column</div>
+          <div class="small text-secondary">e.g. the LETTER column says "Letter-B"</div></button></div>
+        <div class="col-md-4"><button class="mode-card" data-mode="one-each">
+          <div class="fw-semibold"><i class="bi bi-arrow-repeat me-1"></i> Take turns</div>
+          <div class="small text-secondary">Row 1 → first template, row 2 → second…</div></button></div>
+        <div class="col-md-4"><button class="mode-card" data-mode="random">
+          <div class="fw-semibold"><i class="bi bi-shuffle me-1"></i> Random</div>
+          <div class="small text-secondary">Random template, never the same twice in a row</div></button></div>
+      </div>
+      <div class="row g-3">
+        <div class="col-md-6" id="dataDrivenConfig">
+          <label class="form-label" for="templateColumnSelect">Template column</label>
+          <select class="form-select" id="templateColumnSelect"><option value="">Load a CSV first</option></select>
+          <div class="form-text">Values should match a template name. Exact matches are tried first.</div>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="nameColumnSelect">Name each file using</label>
+          <select class="form-select" id="nameColumnSelect"><option value="">(row number)</option></select>
+          <div class="form-text">e.g. <code>Nate-Letter-B.png</code></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Step 3 -->
+  <section class="card lk-card">
+    <div class="card-body">
+      <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+        <h2 class="h6 mb-0 me-auto"><span class="lk-step">3</span>Preview &amp; export</h2>
+        <select class="form-select form-select-sm w-auto" id="fmt" title="File format"><option>PNG</option><option>JPEG</option><option>WebP</option></select>
+        <button class="btn btn-gold" id="generateBtn" disabled><i class="bi bi-magic"></i> Generate previews</button>
+        <button class="btn btn-primary" id="saveAllBtn" disabled><i class="bi bi-file-earmark-zip"></i> Download all (ZIP)</button>
+      </div>
+      <div class="progress mb-3 d-none" id="progressBar" role="progressbar" style="height:8px">
+        <div class="progress-bar" id="progressFill" style="width:0%; background:var(--lk-gold)"></div>
+      </div>
+      <div id="warnings"></div>
+      <div id="previewArea">
+        <div class="text-center text-secondary py-5">
+          <i class="bi bi-envelope-paper display-5 d-block mb-2" style="color:var(--lk-gold)"></i>
+          <div class="fs-6 text-body">No previews yet</div>
+          <div class="small">Load templates and a CSV, then click <b>Generate previews</b>.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="lk-status text-secondary small text-center py-2 border-top" style="border-color:var(--lk-line)!important" id="footerStats">Ready</div>
+
+<!-- Enlarged modal -->
+<div class="modal fade" id="enlargedModal" tabindex="-1">
+  <div class="modal-dialog modal-xl modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="enlargedInfo"></h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body text-center"><img id="enlargedImg" alt="Letter preview" /></div>
+      <div class="modal-footer justify-content-between">
+        <button class="btn btn-soft" id="enlargedPrev"><i class="bi bi-chevron-left"></i> Previous</button>
+        <div class="d-flex gap-2">
+          <button class="btn btn-soft" id="enlargedChangeTemplate"><i class="bi bi-arrow-left-right"></i> Change template</button>
+          <button class="btn btn-gold" id="enlargedDownload"><i class="bi bi-download"></i> Download</button>
+        </div>
+        <button class="btn btn-soft" id="enlargedNext">Next <i class="bi bi-chevron-right"></i></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Template picker -->
+<div class="modal fade" id="templatePickerModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title">Choose a different template</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body"><div id="templateOptions" class="row g-2"></div></div>
+      <div class="modal-footer">
+        <button class="btn btn-soft" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-primary" id="templatePickerApply">Apply</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="vendor/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="lib/render.js"></script>
+<script src="lib/ui.js"></script>
+<script>
+(function () {
+  'use strict';
+  const K = window.LetterKit, UI = window.LetterUI;
+  K.injectGoogleFonts();
+  const $ = id => document.getElementById(id);
+
+  const state = {
+    templates: [],   // [{name, bg, bgNatural, fields, overrideBg}]
+    images: [],      // [{name, dataUrl}]
+    csv: { headers: [], rows: [] },
+    mode: 'data-driven',
+    previews: [],    // [{rowIndex, templateIndex, dataUrl, variables}]
+    current: -1,
+    pick: -1
+  };
+
+  function el(tag, attrs = {}, ...kids) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v == null || v === false) continue;
+      if (k === 'class') n.className = v;
+      else if (k === 'style') n.style.cssText = v;
+      else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+      else n.setAttribute(k, v);
+    }
+    for (const c of kids.flat()) if (c != null) n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+    return n;
+  }
+
+  function updateStats() {
+    const p = [];
+    if (state.templates.length) p.push(`${state.templates.length} template(s)`);
+    if (state.csv.rows.length) p.push(`${state.csv.rows.length} CSV row(s)`);
+    if (state.images.length) p.push(`${state.images.length} replacement image(s)`);
+    if (state.previews.length) p.push(`${state.previews.length} preview(s)`);
+    $('footerStats').textContent = p.length ? p.join('  •  ') : 'Ready';
+    $('generateBtn').disabled = !(state.templates.length && state.csv.rows.length);
+    $('saveAllBtn').disabled = !state.previews.length;
+  }
+
+  function templateFor(i) {
+    const t = state.templates[i];
+    return { bg: t.overrideBg || t.bg, bgNatural: t.overrideBg ? null : t.bgNatural, fields: t.fields };
+  }
+
+  // Match replacement images to templates by filename (Letter-B.png → Letter-B).
+  function applyOverrides() {
+    for (const t of state.templates) t.overrideBg = null;
+    const unused = [];
+    for (const img of state.images) {
+      const idx = K.matchTemplate(state.templates, img.name.replace(/\.[^.]+$/, ''));
+      if (idx >= 0) state.templates[idx].overrideBg = img.dataUrl; else unused.push(img.name);
+    }
+    if (unused.length && state.templates.length) UI.toast(`No template matches these images, so they are not used: ${unused.join(', ')}`, 'warning', 8000);
+  }
+
+  async function renderTemplateList() {
+    const box = $('templateList');
+    box.innerHTML = '';
+    if (!state.templates.length) return;
+    const row = el('div', { class: 'row g-2' });
+    for (const t of state.templates) {
+      row.append(el('div', { class: 'col-sm-6 col-lg-4' }, el('div', { class: 'tpl-row' },
+        el('img', { src: t.overrideBg || t.bg || '', alt: '' }),
+        el('div', { class: 'small flex-grow-1 text-truncate' },
+          el('div', { class: 'fw-semibold text-truncate' }, t.name),
+          el('div', { class: 'text-secondary' }, `${t.fields.length} field(s)` + (t.overrideBg ? ' · replaced background' : '')),
+          t.bg || t.overrideBg ? null : el('div', { class: 'text-danger' }, 'No background image')))));
+    }
+    box.append(row);
+    const all = state.templates.flatMap(t => t.fields);
+    const missing = await K.ensureFonts(all);
+    const w = $('fontWarn');
+    w.classList.toggle('d-none', !missing.length);
+    w.textContent = missing.length ? `⚠ Font not available: ${missing.join(', ')}` : '';
+    w.title = 'These fonts are not installed here and are not web fonts, so a fallback font will be used. Change them in the Designer.';
+  }
+
+  // ---------- uploads ----------
+  $('templatesInput').addEventListener('change', async e => {
+    for (const file of e.target.files) {
+      try {
+        const t = K.normalizeTemplate(JSON.parse(await K.readFile(file)));
+        const name = file.name.replace(/\.json$/i, '');
+        state.templates = state.templates.filter(x => x.name !== name);
+        state.templates.push({ name, ...t, overrideBg: null });
+      } catch (err) { UI.toast(`${file.name} is not a valid template.`, 'danger'); }
+    }
+    e.target.value = '';
+    state.templates.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    applyOverrides();
+    $('templatesCount').textContent = state.templates.length;
+    $('templatesUpload').classList.toggle('has-files', state.templates.length > 0);
+    renderTemplateList(); updateStats();
+  });
+
+  $('imagesInput').addEventListener('change', async e => {
+    state.images = [];
+    for (const file of e.target.files) {
+      try { state.images.push({ name: file.name, dataUrl: await K.readFile(file, 'dataURL') }); }
+      catch (_) { UI.toast(`Could not read ${file.name}`, 'danger'); }
+    }
+    e.target.value = '';
+    applyOverrides();
+    $('imagesCount').textContent = state.images.length;
+    $('imagesUpload').classList.toggle('has-files', state.images.length > 0);
+    renderTemplateList(); updateStats();
+  });
+
+  $('csvInput').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    e.target.value = '';
+    try {
+      const csv = K.csvToObjects(await K.readFile(file));
+      if (!csv.rows.length) { UI.toast('The CSV needs a header row and at least one data row.', 'danger'); return; }
+      state.csv = csv;
+      $('csvCount').textContent = csv.rows.length;
+      $('csvName').textContent = file.name;
+      $('csvUpload').classList.add('has-files');
+      fillSelect($('templateColumnSelect'), csv.headers, /letter|template/i, '— choose column —');
+      fillSelect($('nameColumnSelect'), csv.headers, /child|name/i, '(row number)');
+      updateStats();
+      UI.toast(`Loaded ${csv.rows.length} row(s) from ${file.name}.`, 'success');
+    } catch (err) { UI.toast('Could not read the CSV: ' + err.message, 'danger'); }
+  });
+
+  function fillSelect(sel, headers, prefer, blank) {
+    sel.innerHTML = '';
+    sel.append(el('option', { value: '' }, blank));
+    for (const h of headers) sel.append(el('option', { value: h }, h));
+    sel.value = headers.find(h => prefer.test(h)) || '';
+  }
+
+  document.querySelectorAll('.mode-card').forEach(btn => btn.addEventListener('click', () => {
+    document.querySelectorAll('.mode-card').forEach(b => b.classList.toggle('active', b === btn));
+    state.mode = btn.dataset.mode;
+    $('dataDrivenConfig').classList.toggle('d-none', state.mode !== 'data-driven');
+  }));
+
+  // ---------- generate ----------
+  function filenameFor(p, i) {
+    const col = $('nameColumnSelect').value;
+    const who = col && p.variables[col] ? K.sanitizeFilename(p.variables[col]) : `row${String(p.rowIndex + 1).padStart(3, '0')}`;
+    return `${who}-${K.sanitizeFilename(state.templates[p.templateIndex].name)}.${$('fmt').value.toLowerCase()}`;
+  }
+
+  $('generateBtn').addEventListener('click', async e => {
+    const col = $('templateColumnSelect').value;
+    if (state.mode === 'data-driven' && !col) { UI.toast('Choose which CSV column holds the template name.', 'warning'); return; }
+    const missingBg = state.templates.filter(t => !t.bg && !t.overrideBg).map(t => t.name);
+    if (missingBg.length) { UI.toast(`These templates have no background: ${missingBg.join(', ')}`, 'danger', 8000); return; }
+
+    // Decide every row's template up front so we can report problems before rendering.
+    const plan = [], skipped = [];
+    let last = -1;
+    state.csv.rows.forEach((row, i) => {
+      let ti;
+      if (state.mode === 'one-each') ti = i % state.templates.length;
+      else if (state.mode === 'random') {
+        do { ti = Math.floor(Math.random() * state.templates.length); } while (ti === last && state.templates.length > 1);
+        last = ti;
+      } else {
+        ti = K.matchTemplate(state.templates, row[col]);
+        if (ti < 0) { skipped.push({ row: i + 1, value: row[col] }); return; }
+      }
+      plan.push({ rowIndex: i, templateIndex: ti, variables: row });
+    });
+
+    const fmt = $('fmt').value;
+    const prog = $('progressBar'), fill = $('progressFill');
+    prog.classList.remove('d-none'); fill.style.width = '0%';
+    state.previews = [];
+    const failed = [];
+    await UI.busy(e.currentTarget, 'Generating…', async set => {
+      for (let i = 0; i < plan.length; i++) {
+        set(`Generating ${i + 1} / ${plan.length}…`);
+        const p = plan[i];
+        try { state.previews.push({ ...p, dataUrl: await K.render(templateFor(p.templateIndex), p.variables, { type: fmt }) }); }
+        catch (err) { failed.push({ row: p.rowIndex + 1, msg: err.message }); }
+        fill.style.width = ((i + 1) / plan.length) * 100 + '%';
+      }
+    });
+    prog.classList.add('d-none');
+
+    const warn = $('warnings');
+    warn.innerHTML = '';
+    if (skipped.length) warn.append(el('div', { class: 'alert alert-warning py-2 small' },
+      el('i', { class: 'bi bi-exclamation-triangle me-1' }),
+      `${skipped.length} row(s) skipped because no template matched the "${col}" column: `,
+      skipped.map(s => `row ${s.row} ("${s.value || 'blank'}")`).join(', ')));
+    if (failed.length) warn.append(el('div', { class: 'alert alert-danger py-2 small' },
+      `${failed.length} row(s) failed to render: `, failed.map(f => `row ${f.row} (${f.msg})`).join(', ')));
+
+    renderPreviews(); updateStats();
+    UI.toast(`Generated ${state.previews.length} letter(s).`, failed.length || skipped.length ? 'warning' : 'success');
+  });
+
+  function renderPreviews() {
+    const area = $('previewArea');
+    area.innerHTML = '';
+    if (!state.previews.length) { area.append(el('div', { class: 'text-center text-secondary py-5' }, 'No previews.')); return; }
+    const grid = el('div', { class: 'preview-grid' });
+    const nameCol = $('nameColumnSelect').value;
+    state.previews.forEach((p, i) => {
+      const t = state.templates[p.templateIndex];
+      const ar = t.bgNatural && t.bgNatural.w ? `${t.bgNatural.w} / ${t.bgNatural.h}` : '3 / 4';
+      const item = el('div', { class: 'preview-item', tabindex: 0, style: `--ar:${ar}`, onclick: ev => {
+          if (ev.target.closest('.change-btn')) openPicker(i); else openEnlarged(i);
+        }, onkeydown: ev => { if (ev.key === 'Enter') openEnlarged(i); } },
+        el('img', { src: p.dataUrl, alt: `Letter for row ${p.rowIndex + 1}`, loading: 'lazy' }),
+        el('button', { class: 'btn btn-sm btn-dark change-btn', type: 'button' }, el('i', { class: 'bi bi-arrow-left-right' }), ' Change'),
+        el('div', { class: 'info' },
+          el('div', { class: 'who text-truncate' }, nameCol && p.variables[nameCol] ? p.variables[nameCol] : `Row ${p.rowIndex + 1}`),
+          el('div', { class: 'meta' }, `Row ${p.rowIndex + 1} · ${t.name}`)));
+      grid.append(item);
+    });
+    area.append(grid);
+  }
+
+  // ---------- enlarged ----------
+  const enlarged = new bootstrap.Modal($('enlargedModal'));
+  function openEnlarged(i) {
+    state.current = i;
+    const p = state.previews[i];
+    $('enlargedImg').src = p.dataUrl;
+    $('enlargedInfo').textContent = `Row ${p.rowIndex + 1} · ${state.templates[p.templateIndex].name}`;
+    $('enlargedPrev').disabled = i <= 0;
+    $('enlargedNext').disabled = i >= state.previews.length - 1;
+    enlarged.show();
+  }
+  $('enlargedPrev').onclick = () => state.current > 0 && openEnlarged(state.current - 1);
+  $('enlargedNext').onclick = () => state.current < state.previews.length - 1 && openEnlarged(state.current + 1);
+  $('enlargedDownload').onclick = () => { const p = state.previews[state.current]; K.downloadDataURL(p.dataUrl, filenameFor(p, state.current)); };
+  $('enlargedChangeTemplate').onclick = () => { enlarged.hide(); openPicker(state.current); };
+  $('enlargedModal').addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft') $('enlargedPrev').click();
+    if (e.key === 'ArrowRight') $('enlargedNext').click();
+  });
+
+  // ---------- template picker ----------
+  const picker = new bootstrap.Modal($('templatePickerModal'));
+  function openPicker(i) {
+    state.current = i;
+    state.pick = state.previews[i].templateIndex;
+    const box = $('templateOptions');
+    box.innerHTML = '';
+    state.templates.forEach((t, ti) => {
+      const opt = el('div', { class: 'col-6' }, el('div', { class: 'picker-opt tpl-row h-100' + (ti === state.pick ? ' active' : ''), onclick: ev => {
+          box.querySelectorAll('.picker-opt').forEach(o => o.classList.remove('active'));
+          ev.currentTarget.classList.add('active'); state.pick = ti;
+        } }, el('img', { src: t.overrideBg || t.bg, alt: '' }), el('div', { class: 'small fw-semibold text-truncate' }, t.name)));
+      box.append(opt);
+    });
+    picker.show();
+  }
+  $('templatePickerApply').addEventListener('click', async e => {
+    const p = state.previews[state.current];
+    if (state.pick === p.templateIndex) { picker.hide(); return; }
+    await UI.busy(e.currentTarget, 'Rendering…', async () => {
+      try {
+        const dataUrl = await K.render(templateFor(state.pick), p.variables, { type: $('fmt').value });
+        state.previews[state.current] = { ...p, templateIndex: state.pick, dataUrl };
+        renderPreviews();
+        UI.toast('Template changed.', 'success');
+      } catch (err) { UI.toast('Could not render: ' + err.message, 'danger'); }
+    });
+    picker.hide();
+  });
+
+  // ---------- ZIP ----------
+  $('saveAllBtn').addEventListener('click', e => UI.busy(e.currentTarget, 'Zipping…', async () => {
+    try {
+      await K.downloadZip(state.previews.map((p, i) => ({ name: filenameFor(p, i), data: p.dataUrl })), `santa-letters-${new Date().toISOString().slice(0, 10)}.zip`);
+      UI.toast(`Saved ${state.previews.length} letter(s) as a ZIP.`, 'success');
+    } catch (err) { UI.toast('Could not create the ZIP: ' + err.message, 'danger'); }
+  }));
+
+  // Changing format after generating would mismatch the stored images.
+  $('fmt').addEventListener('change', () => {
+    if (state.previews.length) UI.toast('Format changed. Click Generate previews again to apply it.', 'info');
+    state.previews = []; renderPreviews(); updateStats();
+  });
+
+  document.querySelectorAll('.lk-drop').forEach(UI.wireDrop);
+  updateStats();
+})();
+</script>
+</body>
+</html>
